@@ -241,10 +241,10 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         key="tencent",
         name="Tencent Hunyuan",
         base_url="https://tokenhub.tencentmaas.com/v1",
-        default_model="hy3-preview",
+        default_model="hy3",
         url_patterns=("tencent.com", "tokenhub", "hto"),
         thinking_extra_body=_THINKING_ENABLED,
-        latest_models=("hy3-preview",),
+        latest_models=("hy3",),
     ),
     ProviderSpec(
         key="custom",

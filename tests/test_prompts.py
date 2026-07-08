@@ -5,11 +5,13 @@ from __future__ import annotations
 
 from ppagent.agents.assembler import Assembler
 from ppagent.agents.prompts import (
+    FINDER_SYSTEM_PROMPT,
     PAPER_TYPES,
     WRITER_SYSTEM_PROMPTS,
     WRITER_SECTION_LABELS,
+    _hyperlink_directive,
 )
-from ppagent.models import AgentResult
+from ppagent.models import AgentResult, WriterOutput
 from ppagent.storage import Storage
 
 
@@ -91,3 +93,58 @@ def test_assembler_renders_all_paper_types(
                 or PAPER_TYPES[paper_type].split(" —")[0].lower()
                 in html_content.lower()
             )
+
+
+# Forbidden search-query link forms that the report must NEVER emit. Reports were
+# filling up with these instead of real arXiv/blog/GitHub pages.
+_FORBIDDEN_LINK_FRAGMENTS = (
+    "scholar.google.com",
+    "google.com/search",
+    "google.com/search?",
+    "arxiv.org/search/?query",
+    "arxiv.org/search/",
+    # Prose invitations to use a *search* link rather than a real page.
+    "Google Scholar",
+    "arXiv search",
+)
+
+
+def test_hyperlink_directive_forbids_search_query_fallbacks():
+    """The hyperlink policy must push the model to resolve REAL URLs via tools and
+    must never suggest emitting a Google Scholar / arXiv *search* link as a
+    fallback. Those search links were polluting reports instead of real pages.
+    """
+    directive = _hyperlink_directive()
+    for frag in _FORBIDDEN_LINK_FRAGMENTS:
+        assert frag not in directive, (
+            f"hyperlink directive still suggests a search-query fallback ({frag!r}); "
+            "it must require real URLs and forbid search links"
+        )
+
+
+def test_all_writer_prompts_forbid_search_query_fallbacks():
+    """Every paper-type writer prompt embeds the hyperlink directive, so none of
+    them may carry a search-query fallback instruction."""
+    for paper_type, prompt in WRITER_SYSTEM_PROMPTS.items():
+        for frag in _FORBIDDEN_LINK_FRAGMENTS:
+            assert frag not in prompt, (
+                f"writer prompt for {paper_type!r} still references {frag!r}"
+            )
+
+
+def test_finder_prompt_forbids_search_query_fallbacks():
+    assert all(
+        frag not in FINDER_SYSTEM_PROMPT for frag in _FORBIDDEN_LINK_FRAGMENTS
+    ), "Finder prompt still references a search-query fallback"
+
+
+def test_previous_works_field_requires_real_urls():
+    """The structured-output field description for previous_works_summary must not
+    invite Google Scholar / arXiv *search* links; it should require a real URL.
+    """
+    field_info = WriterOutput.model_fields["previous_works_summary"]
+    description = field_info.description or ""
+    for frag in _FORBIDDEN_LINK_FRAGMENTS:
+        assert frag not in description, (
+            f"previous_works_summary field description still references {frag!r}"
+        )

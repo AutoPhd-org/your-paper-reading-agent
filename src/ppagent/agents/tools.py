@@ -29,6 +29,7 @@ from openai import OpenAI
 
 from ppagent.agents.base import ToolDef
 from ppagent import hf
+from ppagent.providers import detect_provider, supports_responses_api_for
 
 logger = logging.getLogger(__name__)
 
@@ -217,8 +218,6 @@ def _web_search(query: str, agent: Any | None = None) -> str:
 
     # Resolve api_key from standard environment variable overrides if not set in config
     if not api_key:
-        from ppagent.providers import detect_provider
-
         provider = detect_provider(base_url)
         env_keys = {
             "openai": "OPENAI_API_KEY",
@@ -235,17 +234,46 @@ def _web_search(query: str, agent: Any | None = None) -> str:
 
     try:
         client = OpenAI(base_url=base_url, api_key=api_key)
-        response = client.responses.create(
+        if supports_responses_api_for(base_url):
+            # OpenAI / Grok expose the Responses API with a built-in web_search tool.
+            response = client.responses.create(
+                model=model,
+                input=[
+                    {"role": "user", "content": query},
+                ],
+                tools=[{"type": "web_search"}],
+            )
+            content = getattr(response, "output_text", "") or ""
+            citations = getattr(response, "citations", None)
+            if citations:
+                content += "\n\nCitations:\n" + "\n".join(f"- {c}" for c in citations)
+            return content
+
+        # Other OpenAI-compatible providers (Z.AI/GLM, ...) only expose the Chat
+        # Completions API. Z.AI's native web_search tool is enabled via the tool
+        # body and the query is passed as `search_query`. The response carries the
+        # answer on `choices[0].message.content` and a top-level `web_search` array
+        # of {title, link, content} sources. See docs.z.ai/guides/tools/web-search.
+        response = client.chat.completions.create(
             model=model,
-            input=[
-                {"role": "user", "content": query},
+            messages=[{"role": "user", "content": query}],
+            tools=[
+                {
+                    "type": "web_search",
+                    "web_search": {"enable": True, "search_query": query},
+                }
             ],
-            tools=[{"type": "web_search"}],
         )
-        content = getattr(response, "output_text", "") or ""
-        citations = getattr(response, "citations", None)
-        if citations:
-            content += "\n\nCitations:\n" + "\n".join(f"- {c}" for c in citations)
+        content = ""
+        choices = getattr(response, "choices", None)
+        if choices:
+            content = getattr(choices[0].message, "content", None) or ""
+        sources = getattr(response, "web_search", None)
+        if sources:
+            links = [s.get("link") for s in sources if isinstance(s, dict)]
+            links = [link for link in links if link]
+            if links:
+                content += "\n\nCitations:\n" + "\n".join(f"- {link}" for link in links)
         return content
     except Exception as exc:
         return f"Web search failed: {exc}"

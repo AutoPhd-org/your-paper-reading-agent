@@ -252,8 +252,12 @@ class WriterOutput(BaseModel):
         description=(
             "Summary of the related work section, highlighting prior methods and their limitations. "
             "For EACH mentioned prior work, method, framework, baseline, or dataset, you MUST include a "
-            "Markdown hyperlink (e.g. `[Work Name](URL)`) to its official paper, arXiv page, or a search link "
-            "on Google Scholar or arXiv search."
+            "Markdown hyperlink (e.g. `[Work Name](URL)`) pointing to a REAL, specific destination: the "
+            "official paper page (arXiv abstract `https://arxiv.org/abs/<id>`), GitHub/project page, dataset "
+            "page, or blog post. Resolve the real URL with the search tools before writing. The link must "
+            "point AT the entity itself — never at a search-results or listing page (no URLs shaped like "
+            "`.../search?q=...`). If you cannot find a real URL for an entity, mention it as plain text "
+            "without a hyperlink."
         ),
     )
     method_details: str = ""

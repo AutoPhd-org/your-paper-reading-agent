@@ -77,10 +77,16 @@ class TestXaiWebSearch:
         mock_client = MagicMock()
         mock_openai_cls.return_value = mock_client
 
+        mock_message = MagicMock()
+        mock_message.content = "Qwen search results."
+        mock_choice = MagicMock()
+        mock_choice.message = mock_message
         mock_response = MagicMock()
-        mock_response.output_text = "Qwen search results."
-        mock_response.citations = None
-        mock_client.responses.create.return_value = mock_response
+        mock_response.choices = [mock_choice]
+        mock_response.web_search = None
+        # Qwen exposes only Chat Completions (no Responses API), so web search
+        # routes through chat.completions.create.
+        mock_client.chat.completions.create.return_value = mock_response
 
         # Mock agent with Qwen config (no api_key in config, relies on env var)
         mock_agent = MagicMock()
@@ -106,10 +112,14 @@ class TestXaiWebSearch:
         mock_client = MagicMock()
         mock_openai_cls.return_value = mock_client
 
+        mock_message = MagicMock()
+        mock_message.content = "Doubao search results."
+        mock_choice = MagicMock()
+        mock_choice.message = mock_message
         mock_response = MagicMock()
-        mock_response.output_text = "Doubao search results."
-        mock_response.citations = None
-        mock_client.responses.create.return_value = mock_response
+        mock_response.choices = [mock_choice]
+        mock_response.web_search = None
+        mock_client.chat.completions.create.return_value = mock_response
 
         # Mock agent with Doubao config
         mock_agent = MagicMock()
@@ -160,3 +170,83 @@ class TestXaiWebSearch:
 
         result = _web_search("query")
         assert "Web search failed: API connection timed out" in result
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("ppagent.agents.tools.OpenAI")
+    def test_web_search_zai_uses_chat_completions_with_native_web_search_tool(
+        self, mock_openai_cls: MagicMock
+    ) -> None:
+        """Z.AI (coding token plan) exposes only the Chat Completions API, not the
+        Responses API. _web_search must therefore call chat.completions.create with
+        Z.AI's native web_search tool and read content from choices[0].message.
+        """
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = "Z.AI search summary."
+        mock_choice = MagicMock()
+        mock_choice.message = mock_message
+        mock_response = MagicMock()
+        mock_response.choices = [mock_choice]
+        # Z.AI returns a top-level `web_search` array of {title, link, content}.
+        mock_response.web_search = [
+            {"title": "Result One", "link": "https://example.com/one"},
+            {"title": "Result Two", "link": "https://example.com/two"},
+        ]
+        mock_client.chat.completions.create.return_value = mock_response
+
+        mock_agent = MagicMock()
+        mock_agent.llm.config.base_url = "https://api.z.ai/api/coding/paas/v4"
+        mock_agent.llm.config.api_key = "zai-api-key"
+        mock_agent.llm.config.model = "glm-5.2"
+
+        result = _web_search("GLM updates", agent=mock_agent)
+
+        # Must NOT have touched the Responses API — Z.AI does not expose it.
+        mock_client.responses.create.assert_not_called()
+
+        mock_client.chat.completions.create.assert_called_once_with(
+            model="glm-5.2",
+            messages=[{"role": "user", "content": "GLM updates"}],
+            tools=[
+                {
+                    "type": "web_search",
+                    "web_search": {"enable": True, "search_query": "GLM updates"},
+                }
+            ],
+        )
+        assert "Z.AI search summary." in result
+        assert "https://example.com/one" in result
+        assert "https://example.com/two" in result
+
+    @patch.dict(os.environ, {}, clear=True)
+    @patch("ppagent.agents.tools.OpenAI")
+    def test_web_search_glm_provider_uses_chat_completions(
+        self, mock_openai_cls: MagicMock
+    ) -> None:
+        """The bigmodel.cn (glm) provider likewise lacks the Responses API and must
+        route through chat completions with the native web_search tool.
+        """
+        mock_client = MagicMock()
+        mock_openai_cls.return_value = mock_client
+
+        mock_message = MagicMock()
+        mock_message.content = "GLM result."
+        mock_choice = MagicMock()
+        mock_choice.message = mock_message
+        mock_response = MagicMock()
+        mock_response.choices = [mock_choice]
+        mock_response.web_search = None
+        mock_client.chat.completions.create.return_value = mock_response
+
+        mock_agent = MagicMock()
+        mock_agent.llm.config.base_url = "https://open.bigmodel.cn/api/paas/v4"
+        mock_agent.llm.config.api_key = "glm-api-key"
+        mock_agent.llm.config.model = "glm-4-plus"
+
+        result = _web_search("bigmodel", agent=mock_agent)
+
+        mock_client.responses.create.assert_not_called()
+        mock_client.chat.completions.create.assert_called_once()
+        assert result == "GLM result."

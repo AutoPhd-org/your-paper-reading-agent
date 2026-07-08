@@ -114,14 +114,26 @@ HYPERLINK POLICY (applies to """
 - For EACH method, model, dataset, benchmark, baseline, framework, metric, prior \
   work, or any other named entity you mention, you MUST include a clickable \
   Markdown hyperlink pointing to its authoritative source.
-- Prefer concrete URLs: the arXiv abstract (`https://arxiv.org/abs/<id>`), the \
-  official project page, or the dataset/GitHub page. If you cannot find a direct \
-  link, fall back to a search-query link, e.g. \
-  `[Work Name](https://scholar.google.com/scholar?q=Work+Name)` or \
-  `[Work Name](https://arxiv.org/search/?query=Work+Name\&searchtype=all)`.
+- RESOLVE THE REAL URL FIRST. Before writing, use the available tools to look up \
+  each named entity and obtain its actual link:
+  - Use `search_papers` / `paper_info` to resolve an arXiv paper to its abstract \
+    page `https://arxiv.org/abs/<arxiv-id>`.
+  - Use `web_search` to find the official project page, GitHub repo, dataset page, \
+    or blog post when the entity is not an arXiv paper.
+- Only link to a REAL, specific destination: the arXiv abstract page \
+  (`https://arxiv.org/abs/<id>`), the official project/GitHub page, the dataset \
+  page, or a company/blog post. Verify the URL points to the entity itself, not a \
+  listing of unrelated results.
+- DO NOT use search-query links. The link must point AT the entity itself, never \
+  at a results/listing page. NEVER emit a URL whose path is a search page (anything \
+  shaped like `.../search?q=...`, `.../search?query=...`, or `.../search/?...`), and \
+  never substitute an academic or web search-results URL when the real page is \
+  unknown. If — after using the tools — you genuinely cannot find a real, specific \
+  URL for an entity, mention the entity as plain text with NO hyperlink rather than \
+  inventing a search link.
 - Use the exact format `[Display Name](URL)` with no spaces inside the brackets. \
   Every distinct named item should be linked on its first mention. Do not leave \
-  any named entity unlinked.
+  any named entity unlinked unless you could not resolve a real URL for it.
 """
     )
 
