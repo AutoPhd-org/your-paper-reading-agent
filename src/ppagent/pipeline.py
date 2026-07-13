@@ -223,11 +223,13 @@ class PaperPipeline:
         self.console.print(f"[bold]Paper ID:[/bold] {paper_id}")
         self.console.print(
             f"  • [bold]Text model:[/bold] [cyan]{self.config.llms.text.model}[/cyan]"
-            f"  [dim]Thinking: {self.config.llms.text.enable_thinking}[/dim]"
+            f"  [dim]Thinking: {self.config.llms.text.enable_thinking}"
+            f" ({self.config.llms.text.reasoning_effort})[/dim]"
         )
         self.console.print(
             f"  • [bold]Searcher model:[/bold] [cyan]{self.config.llms.searcher.model}[/cyan]"
-            f"  [dim]Thinking: {self.config.llms.searcher.enable_thinking}[/dim]"
+            f"  [dim]Thinking: {self.config.llms.searcher.enable_thinking}"
+            f" ({self.config.llms.searcher.reasoning_effort})[/dim]"
         )
 
         # Phase 1: Fetch paper info

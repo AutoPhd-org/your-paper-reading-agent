@@ -441,6 +441,7 @@ def config_init() -> None:
         "timeout": 120,
         "instructor_mode": "auto",
         "enable_thinking": False,
+        "reasoning_effort": "medium",
     }
 
     default = {

@@ -18,8 +18,8 @@ from ppagent.providers import (
     detect_provider,
     is_reasoning_model,
     supports_responses_api_for,
-    thinking_extra_body_for,
     thinking_incompatible_with_tools_for,
+    thinking_request_kwargs_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -292,21 +292,43 @@ class LLMClient:
     def _thinking_kwargs(self) -> dict[str, Any]:
         """Return extra API kwargs to enable extended thinking/reasoning.
 
-        The per-provider ``extra_body`` payload is sourced from the central
-        provider registry (see :mod:`ppagent.providers`). When thinking is
-        enabled but the active provider has no known thinking parameter, an
-        info note is logged and an empty dict is returned.
+        Builds a per-provider payload from the central registry
+        (see :mod:`ppagent.providers`), including the configured
+        ``reasoning_effort`` mapped to each vendor's native parameter.
+        When thinking is enabled but the active provider has no known
+        thinking parameter, an info note is logged and an empty dict is
+        returned.
         """
         if not self.config.enable_thinking:
             return {}
-        extra_body = thinking_extra_body_for(self.config.base_url)
-        if extra_body is None:
+        kwargs = thinking_request_kwargs_for(
+            self.config.base_url,
+            self.config.reasoning_effort,
+            use_responses=self.use_responses,
+        )
+        if not kwargs:
             logger.info(
                 "enable_thinking is set but provider for '%s' has no known thinking parameter; none sent",
                 self.config.base_url,
             )
-            return {}
-        return {"extra_body": extra_body}
+        return kwargs
+
+    @staticmethod
+    def _strips_temperature_for_thinking(thinking: dict[str, Any]) -> bool:
+        """True when the thinking payload implies sampling params should be dropped.
+
+        Reasoning models commonly ignore or reject temperature; we strip it
+        when the request carries a reasoning_effort or thinking block.
+        """
+        if "reasoning" in thinking:
+            return True
+        extra = thinking.get("extra_body") or {}
+        return (
+            "reasoning_effort" in extra
+            or "thinking" in extra
+            or extra.get("enable_thinking") is True
+            or "output_config" in extra
+        )
 
     # Thinking models spend reasoning tokens from the same max_tokens /
     # max_output_tokens budget. A low value lets the model exhaust the budget
@@ -376,8 +398,7 @@ class LLMClient:
         thinking = self._thinking_kwargs()
         if thinking:
             kwargs.update(thinking)
-            extra = thinking.get("extra_body", {})
-            if "reasoning_effort" in extra or extra.get("thinking"):
+            if self._strips_temperature_for_thinking(thinking):
                 kwargs.pop("temperature", None)
         if tools:
             kwargs["tools"] = tools
@@ -541,8 +562,7 @@ class LLMClient:
             thinking = self._thinking_kwargs()
             if thinking:
                 kwargs.update(thinking)
-                extra = thinking.get("extra_body", {})
-                if "reasoning_effort" in extra or extra.get("thinking"):
+                if self._strips_temperature_for_thinking(thinking):
                     kwargs.pop("temperature", None)
             response, raw_completion = (
                 self._instructor.responses.create_with_completion(**kwargs)
@@ -558,8 +578,7 @@ class LLMClient:
             thinking = self._thinking_kwargs()
             if thinking:
                 kwargs.update(thinking)
-                extra = thinking.get("extra_body", {})
-                if "reasoning_effort" in extra or extra.get("thinking"):
+                if self._strips_temperature_for_thinking(thinking):
                     kwargs.pop("temperature", None)
             response, raw_completion = (
                 self._instructor.chat.completions.create_with_completion(**kwargs)

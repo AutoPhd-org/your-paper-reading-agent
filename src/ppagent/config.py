@@ -43,6 +43,9 @@ class LLMConfig(BaseModel):
     timeout: int = 120  # seconds
     instructor_mode: str = "auto"
     enable_thinking: bool = False
+    # Canonical effort when enable_thinking is on: none|minimal|low|medium|high|xhigh|max.
+    # Mapped per-provider to native API params (see ppagent.providers).
+    reasoning_effort: str = "medium"
 
 
 # Maps each agent name to the LLM role it should use.

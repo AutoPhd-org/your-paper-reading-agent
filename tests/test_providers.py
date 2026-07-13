@@ -11,13 +11,17 @@ import pytest
 
 from ppagent.providers import (
     CUSTOM_KEY,
+    DEFAULT_REASONING_EFFORT,
     PROVIDERS,
+    REASONING_EFFORTS,
     REASONING_MODEL_HINTS,
     ProviderSpec,
     detect_provider,
     get_provider,
     is_reasoning_model,
+    normalize_reasoning_effort,
     thinking_extra_body_for,
+    thinking_request_kwargs_for,
 )
 
 
@@ -98,50 +102,216 @@ class TestDetectProvider:
 
 
 # ---------------------------------------------------------------------------
-# thinking_extra_body_for
+# reasoning effort normalization
+# ---------------------------------------------------------------------------
+
+
+class TestNormalizeReasoningEffort:
+    def test_default_when_empty(self) -> None:
+        assert normalize_reasoning_effort(None) == DEFAULT_REASONING_EFFORT
+        assert normalize_reasoning_effort("") == DEFAULT_REASONING_EFFORT
+
+    def test_case_and_whitespace(self) -> None:
+        assert normalize_reasoning_effort(" HIGH ") == "high"
+
+    def test_unknown_falls_back(self) -> None:
+        assert normalize_reasoning_effort("turbo") == DEFAULT_REASONING_EFFORT
+
+    def test_all_canonical_values_accepted(self) -> None:
+        for level in REASONING_EFFORTS:
+            assert normalize_reasoning_effort(level) == level
+
+
+# ---------------------------------------------------------------------------
+# thinking_extra_body_for — effort-aware payloads
 # ---------------------------------------------------------------------------
 
 
 class TestThinkingExtraBody:
-    def test_reasoning_effort_medium_vendors(self) -> None:
-        expected = {"reasoning_effort": "medium"}
+    def test_reasoning_effort_vendors_pass_through_medium(self) -> None:
         for url in [
-            "https://api.openai.com/v1",  # openai
-            "https://generativelanguage.googleapis.com/v1beta/openai",  # gemini
-            "https://api.x.ai/v1",  # grok
-            "https://api.stepfun.ai/v1",  # stepfun
+            "https://api.openai.com/v1",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "https://api.x.ai/v1",
+            "https://api.stepfun.ai/v1",
+            "https://api.mistral.ai/v1",
         ]:
-            assert thinking_extra_body_for(url) == expected, url
+            assert thinking_extra_body_for(url, "medium") == {
+                "reasoning_effort": "medium"
+            }, url
 
-    def test_reasoning_effort_high_for_mistral(self) -> None:
-        assert thinking_extra_body_for("https://api.mistral.ai/v1") == {
+    def test_openai_effort_levels(self) -> None:
+        url = "https://api.openai.com/v1"
+        # Chat Completions documents minimal|low|medium|high only. Values
+        # outside that ladder fold onto the nearest valid level (never sent
+        # verbatim — they'd be rejected).
+        assert thinking_extra_body_for(url, "low") == {"reasoning_effort": "low"}
+        assert thinking_extra_body_for(url, "medium") == {
+            "reasoning_effort": "medium"
+        }
+        # xhigh/max are not Chat-Completions values → clamp down to high.
+        assert thinking_extra_body_for(url, "xhigh") == {"reasoning_effort": "high"}
+        assert thinking_extra_body_for(url, "max") == {"reasoning_effort": "high"}
+        # none is Responses-only/model-dependent → clamp up to minimal.
+        assert thinking_extra_body_for(url, "none") == {"reasoning_effort": "minimal"}
+
+    def test_grok_maps_xhigh_to_high(self) -> None:
+        # xAI only documents low|medium|high.
+        assert thinking_extra_body_for("https://api.x.ai/v1", "xhigh") == {
+            "reasoning_effort": "high"
+        }
+        assert thinking_extra_body_for("https://api.x.ai/v1", "max") == {
             "reasoning_effort": "high"
         }
 
-    def test_thinking_enabled_vendors(self) -> None:
+    def test_stepfun_maps_minimal_to_low(self) -> None:
+        assert thinking_extra_body_for("https://api.stepfun.ai/v1", "minimal") == {
+            "reasoning_effort": "low"
+        }
+
+    def test_deepseek_thinking_plus_effort(self) -> None:
+        url = "https://api.deepseek.com"
+        # Official: high|max; low/medium map to high; xhigh maps to max.
+        assert thinking_extra_body_for(url, "medium") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "high",
+        }
+        assert thinking_extra_body_for(url, "max") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "max",
+        }
+        assert thinking_extra_body_for(url, "xhigh") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "max",
+        }
+
+    def test_glm_and_zai_thinking_plus_effort(self) -> None:
+        for url in [
+            "https://open.bigmodel.cn/api/paas/v4",
+            "https://api.z.ai/api/coding/paas/v4",
+        ]:
+            body = thinking_extra_body_for(url, "high")
+            assert body == {
+                "thinking": {"type": "enabled"},
+                "reasoning_effort": "high",
+            }, url
+            assert thinking_extra_body_for(url, "max")["reasoning_effort"] == "max"
+
+    def test_doubao_thinking_plus_effort(self) -> None:
+        url = "https://ark.cn-beijing.volces.com/api/v3"
+        # Official Volcengine docs enumerate the full 7-step ladder
+        # (none/xhigh/max are model-restricted). Values pass through verbatim.
+        assert thinking_extra_body_for(url, "minimal") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "minimal",
+        }
+        assert thinking_extra_body_for(url, "max") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "max",
+        }
+        assert thinking_extra_body_for(url, "xhigh") == {
+            "thinking": {"type": "enabled"},
+            "reasoning_effort": "xhigh",
+        }
+
+    def test_thinking_toggle_vendors(self) -> None:
         expected = {"thinking": {"type": "enabled"}}
         for url in [
-            "https://api.deepseek.com",  # deepseek
-            "https://api.anthropic.com/v1",  # anthropic
-            "https://api.moonshot.ai/v1",  # kimi_ai
-            "https://api.moonshot.cn/v1",  # kimi_cn
-            "https://api.minimax.io/v1",  # minimax
-            "https://api.xiaomimimo.com/v1",  # mimo
-            "https://ark.cn-beijing.volces.com/api/v3",  # doubao
-            "https://open.bigmodel.cn/api/paas/v4",  # glm
-            "https://api.z.ai/api/coding/paas/v4",  # zai
-            "https://api.hunyuan.cloud.tencent.com",  # tencent
+            "https://api.moonshot.ai/v1",
+            "https://api.moonshot.cn/v1",
+            "https://api.minimax.io/v1",
+            "https://api.xiaomimimo.com/v1",
+            "https://api.hunyuan.cloud.tencent.com",
         ]:
-            assert thinking_extra_body_for(url) == expected, url
+            # Effort is ignored for toggle-only providers.
+            assert thinking_extra_body_for(url, "high") == expected, url
+            assert thinking_extra_body_for(url, "low") == expected, url
 
-    def test_qwen_uses_enable_thinking_flag(self) -> None:
-        assert thinking_extra_body_for(
-            "https://dashscope.aliyuncs.com/compatible-mode/v1"
-        ) == {"enable_thinking": True}
+    def test_qwen_enable_thinking_and_budget(self) -> None:
+        url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        assert thinking_extra_body_for(url, "medium") == {
+            "enable_thinking": True,
+            "thinking_budget": 8192,
+        }
+        assert thinking_extra_body_for(url, "high") == {
+            "enable_thinking": True,
+            "thinking_budget": 16384,
+        }
+        low = thinking_extra_body_for(url, "low")
+        assert low is not None
+        assert low["enable_thinking"] is True
+        assert low["thinking_budget"] < 8192
+        # "none" disables thinking entirely (per Qwen docs: thinking_budget=0
+        # turns it off); do not send enable_thinking=True with no budget.
+        assert thinking_extra_body_for(url, "none") == {"enable_thinking": False}
+
+    def test_anthropic_adaptive_thinking_and_effort(self) -> None:
+        url = "https://api.anthropic.com/v1"
+        assert thinking_extra_body_for(url, "medium") == {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "medium"},
+        }
+        assert thinking_extra_body_for(url, "max") == {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "max"},
+        }
+        # xhigh not in Anthropic ladder (docs: low|medium|high|max) → max.
+        assert thinking_extra_body_for(url, "xhigh") == {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "max"},
+        }
+        # none not in Anthropic ladder → low
+        assert thinking_extra_body_for(url, "none") == {
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": "low"},
+        }
 
     def test_custom_returns_none(self) -> None:
         assert thinking_extra_body_for(None) is None
         assert thinking_extra_body_for("https://unknown.example/v1") is None
+
+    def test_default_effort_when_omitted(self) -> None:
+        body = thinking_extra_body_for("https://api.openai.com/v1")
+        assert body == {"reasoning_effort": DEFAULT_REASONING_EFFORT}
+
+
+# ---------------------------------------------------------------------------
+# thinking_request_kwargs_for — Responses API shape
+# ---------------------------------------------------------------------------
+
+
+class TestThinkingRequestKwargs:
+    def test_chat_completions_use_extra_body(self) -> None:
+        kwargs = thinking_request_kwargs_for(
+            "https://api.openai.com/v1", "high", use_responses=False
+        )
+        assert kwargs == {"extra_body": {"reasoning_effort": "high"}}
+
+    def test_responses_api_uses_reasoning_effort_object(self) -> None:
+        kwargs = thinking_request_kwargs_for(
+            "https://api.openai.com/v1", "high", use_responses=True
+        )
+        assert kwargs == {"reasoning": {"effort": "high"}}
+
+    def test_responses_api_grok(self) -> None:
+        kwargs = thinking_request_kwargs_for(
+            "https://api.x.ai/v1", "low", use_responses=True
+        )
+        assert kwargs == {"reasoning": {"effort": "low"}}
+
+    def test_deepseek_responses_false_keeps_toggle_and_effort(self) -> None:
+        kwargs = thinking_request_kwargs_for(
+            "https://api.deepseek.com", "max", use_responses=False
+        )
+        assert kwargs == {
+            "extra_body": {
+                "thinking": {"type": "enabled"},
+                "reasoning_effort": "max",
+            }
+        }
+
+    def test_custom_empty(self) -> None:
+        assert thinking_request_kwargs_for(None, "medium") == {}
 
 
 # ---------------------------------------------------------------------------
@@ -207,3 +377,12 @@ class TestProviderSpecShape:
     def test_custom_has_no_patterns(self) -> None:
         assert get_provider(CUSTOM_KEY).url_patterns == ()
         assert get_provider(CUSTOM_KEY).base_url is None
+
+    def test_thinking_kind_consistent_with_efforts(self) -> None:
+        for spec in PROVIDERS:
+            if spec.thinking_kind in ("reasoning_effort", "thinking_plus_effort", "anthropic"):
+                assert spec.thinking_efforts, (
+                    f"{spec.key} uses {spec.thinking_kind} but has empty thinking_efforts"
+                )
+            if spec.thinking_kind == "none":
+                assert not spec.thinking_efforts

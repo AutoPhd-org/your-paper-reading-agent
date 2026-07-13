@@ -7,6 +7,7 @@ from ppagent.tui import (
 from ppagent.providers import (
     detect_provider as detect_vendor,
     PROVIDERS,
+    REASONING_EFFORTS,
     get_provider,
 )
 
@@ -62,17 +63,20 @@ def test_get_menu_definition_vendor_list_searcher():
     cfg = AppConfig()
     menu_items = get_menu_definition("llm_searcher_vendor", cfg)
 
-    # 4 providers (openai, qwen, doubao, grok) + 1 back item = 5 items
-    assert len(menu_items) == 5
-
-    # Verify exact provider targets are present
-    targets = {item.target for item in menu_items if item.target != "back"}
-    assert targets == {
+    # The searcher role offers a curated subset of providers (cheaper/faster
+    # models suited to paper scoring) + 1 back item.
+    expected = {
         "llm_searcher_openai",
         "llm_searcher_qwen",
         "llm_searcher_doubao",
         "llm_searcher_grok",
+        "llm_searcher_deepseek",
     }
+    assert len(menu_items) == len(expected) + 1  # providers plus back menu item
+
+    # Verify exact provider targets are present
+    targets = {item.target for item in menu_items if item.target != "back"}
+    assert targets == expected
 
 
 def test_get_menu_definition_vendor_setting():
@@ -295,6 +299,77 @@ def test_models_picker_menu_id_not_misrouted_to_vendor_settings():
     # If misrouted to _llm_submenu_items, the result would contain "API Key"
     # and "Models". A picker menu contains "back" + alias options only.
     picker = get_menu_definition("llm_text_grok_models", cfg)
+    assert not any(item.key == "llms.text.api_key" for item in picker)
+    assert not any(item.label == "Models" for item in picker)
+
+
+# ---------------------------------------------------------------------------
+# Reasoning-effort picker (predefined values, no free-text entry)
+# ---------------------------------------------------------------------------
+
+
+def test_effort_nav_item_shown_for_every_provider():
+    """Every provider's submenu exposes 'Reasoning Effort' as a nav item
+    (target, not free-text val_type) so the user picks from predefined values."""
+    cfg = AppConfig()
+    for spec in PROVIDERS:
+        settings = get_menu_definition(f"llm_text_{spec.key}", cfg)
+        effort = next(
+            (item for item in settings if item.label == "Reasoning Effort"), None
+        )
+        assert effort is not None, f"{spec.key} missing Reasoning Effort item"
+        # It must navigate into a picker submenu rather than prompt for text.
+        assert effort.target == f"llm_text_{spec.key}_effort"
+        assert effort.val_type is str  # default; not used for free-text now
+        assert effort.set_value is None
+
+
+def test_effort_picker_lists_all_canonical_levels():
+    """The picker offers exactly the canonical effort ladder — nothing else."""
+    cfg = AppConfig()
+    picker = get_menu_definition("llm_text_openai_effort", cfg)
+    assert picker[0].target == "back"
+
+    predefined = [o for o in picker[1:] if o.set_value is not None]
+    assert [o.set_value for o in predefined] == list(REASONING_EFFORTS)
+    for opt in predefined:
+        assert opt.key == "llms.text.reasoning_effort"
+
+
+def test_effort_picker_marks_current_value_active():
+    cfg = AppConfig()
+    cfg.llms.text.reasoning_effort = "high"
+
+    picker = get_menu_definition("llm_text_openai_effort", cfg)
+    predefined = [o for o in picker if o.set_value is not None]
+    active = [o for o in predefined if "Active" in o.label]
+    assert len(active) == 1
+    assert active[0].set_value == "high"
+    inactive = [o for o in predefined if o.set_value != "high"]
+    assert all("Active" not in o.label for o in inactive)
+
+
+def test_effort_picker_writes_value_and_is_role_scoped():
+    """Selecting an effort option writes to that role's reasoning_effort only."""
+    cfg = AppConfig()
+    picker = get_menu_definition("llm_searcher_deepseek_effort", cfg)
+    target = next(o for o in picker if o.set_value == "max")
+
+    set_config_value(cfg, target.key, target.set_value)
+    assert cfg.llms.searcher.reasoning_effort == "max"
+    # The text role is untouched.
+    assert cfg.llms.text.reasoning_effort == "medium"
+
+
+def test_effort_picker_menu_id_not_misrouted_to_vendor_settings():
+    """The '_effort' suffix must not be captured as a vendor key.
+
+    Regression guard: the generic vendor-settings regex would otherwise swallow
+    "openai_effort" and render the provider submenu instead of the picker.
+    """
+    cfg = AppConfig()
+    picker = get_menu_definition("llm_text_openai_effort", cfg)
+    # A correctly routed picker has no API Key / Models entries.
     assert not any(item.key == "llms.text.api_key" for item in picker)
     assert not any(item.label == "Models" for item in picker)
 

@@ -23,9 +23,27 @@ from ppagent.config import (
     CONFIG_PATH,
     _LLM_ROLES,
 )
-from ppagent.providers import PROVIDERS, detect_provider, get_provider
+from ppagent.providers import (
+    PROVIDERS,
+    REASONING_EFFORTS,
+    detect_provider,
+    get_provider,
+)
 
 console = Console()
+
+# One-line descriptions for each canonical reasoning-effort level, shown in the
+# effort picker. Each provider maps these onto its own native parameter (see
+# ppagent.providers), so these describe user intent, not vendor-specific names.
+_EFFORT_DESCRIPTIONS: dict[str, str] = {
+    "none": "Disable reasoning entirely (fastest; may be unsupported by some models).",
+    "minimal": "Barely-any reasoning; fastest responses that still benefit from a quick think.",
+    "low": "Light reasoning; good default for latency-sensitive tasks.",
+    "medium": "Balanced reasoning depth and latency (recommended default).",
+    "high": "Deep reasoning for complex, multi-step problems.",
+    "xhigh": "Even deeper reasoning; higher cost and latency (not supported by all providers).",
+    "max": "Maximum reasoning budget the provider allows (highest cost/latency).",
+}
 
 
 class MenuItem:
@@ -224,7 +242,16 @@ def _llm_submenu_items(role: str, vendor_key: str) -> list[MenuItem]:
                 "Enable Thinking",
                 key=f"{prefix}.enable_thinking",
                 val_type=bool,
-                description="Enable extended reasoning (uses model's default thinking budget).",
+                description="Enable extended reasoning / chain-of-thought for this model.",
+            ),
+            MenuItem(
+                "Reasoning Effort",
+                key=f"{prefix}.reasoning_effort",
+                target=f"llm_{role}_{vendor_key}_effort",
+                description=(
+                    "Thinking depth when Enable Thinking is on. "
+                    "Mapped to each provider's native API parameter."
+                ),
             ),
         ]
     )
@@ -563,6 +590,35 @@ def get_menu_definition(menu_id: str, cfg: AppConfig) -> list[MenuItem]:
         )
         return items
 
+    # Check if reasoning-effort picker menu.
+    # e.g. "llm_text_openai_effort", "llm_searcher_deepseek_effort"
+    # Must be matched BEFORE the generic vendor-setting regex below, otherwise
+    # its "_effort" suffix gets swallowed by the vendor_key capture group
+    # (e.g. "openai_effort").
+    effort_match = re.match(
+        r"^llm_(text|searcher)_([a-z0-9_]+)_effort$", menu_id
+    )
+    if effort_match:
+        role, _vendor_key = effort_match.groups()
+        key = f"llms.{role}.reasoning_effort"
+        current = get_config_value(cfg, key)
+        items = [MenuItem("<- Back to Provider Settings", target="back")]
+        for level in REASONING_EFFORTS:
+            label = f"{level}"
+            if level == current:
+                label = f"{level} [bold green](Active)[/bold green]"
+            items.append(
+                MenuItem(
+                    label=label,
+                    key=key,
+                    set_value=level,
+                    description=_EFFORT_DESCRIPTIONS.get(
+                        level, "Set reasoning effort to " f"{level}."
+                    ),
+                )
+            )
+        return items
+
     # Check if specific vendor setting menu
     # e.g., "llm_text_openai"
     vendor_setting_match = re.match(r"^llm_(text|searcher)_([a-z0-9_]+)$", menu_id)
@@ -864,6 +920,14 @@ def run_config_tui() -> None:
                     # otherwise match (e.g. "grok_models").
                     elif re.match(
                         r"^llm_(text|searcher)_[a-z0-9_]+_models$",
+                        item.target,
+                    ):
+                        menu_stack.append((item.target, 0))
+                    # Reasoning-effort picker is also a submenu of an already
+                    # active vendor — navigate in without calling _switch_vendor,
+                    # which would treat the "_effort" suffix as a vendor key.
+                    elif re.match(
+                        r"^llm_(text|searcher)_[a-z0-9_]+_effort$",
                         item.target,
                     ):
                         menu_stack.append((item.target, 0))
