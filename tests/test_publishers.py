@@ -409,7 +409,8 @@ def test_publish_report_respects_enabled_flags(sample_report, monkeypatch):
     _PUBLISHER_REGISTRY["_stub_a"] = stub_a
     _PUBLISHER_REGISTRY["_stub_b"] = stub_b
 
-    cfg = PublishConfig(enabled=True)
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
     # Make publisher_configs() return our stubs with controlled enabled flags.
     # (Patch at class level: PublishConfig is a pydantic model that rejects
     # setting non-field attributes on instances.)
@@ -423,7 +424,7 @@ def test_publish_report_respects_enabled_flags(sample_report, monkeypatch):
     )
     try:
         result = publish_report(
-            cfg,
+            app_cfg,
             sample_report,
             md_content="md",
             html_content="html",
@@ -449,7 +450,8 @@ def test_publish_report_targets_override_ignores_enabled(sample_report, monkeypa
     stub_a = _make_stub("_stub_a")
     _PUBLISHER_REGISTRY["_stub_a"] = stub_a
 
-    cfg = PublishConfig(enabled=True)
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
     monkeypatch.setattr(
         PublishConfig,
         "publisher_configs",
@@ -457,7 +459,7 @@ def test_publish_report_targets_override_ignores_enabled(sample_report, monkeypa
     )
     try:
         result = publish_report(
-            cfg,
+            app_cfg,
             sample_report,
             md_content="md",
             html_content="html",
@@ -483,7 +485,8 @@ def test_publish_report_dry_run_calls_nothing(sample_report, monkeypatch):
     stub_a = _make_stub("_stub_a")
     _PUBLISHER_REGISTRY["_stub_a"] = stub_a
 
-    cfg = PublishConfig(enabled=True)
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
     monkeypatch.setattr(
         PublishConfig,
         "publisher_configs",
@@ -491,7 +494,7 @@ def test_publish_report_dry_run_calls_nothing(sample_report, monkeypatch):
     )
     try:
         result = publish_report(
-            cfg,
+            app_cfg,
             sample_report,
             md_content="md",
             html_content="html",
@@ -518,7 +521,8 @@ def test_publish_report_returns_per_target_map(sample_report, monkeypatch):
     _PUBLISHER_REGISTRY["_stub_ok"] = stub_ok
     _PUBLISHER_REGISTRY["_stub_fail"] = stub_fail
 
-    cfg = PublishConfig(enabled=True)
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
     monkeypatch.setattr(
         PublishConfig,
         "publisher_configs",
@@ -529,7 +533,7 @@ def test_publish_report_returns_per_target_map(sample_report, monkeypatch):
     )
     try:
         result = publish_report(
-            cfg,
+            app_cfg,
             sample_report,
             md_content="md",
             html_content="html",
@@ -548,12 +552,12 @@ def test_publish_report_returns_per_target_map(sample_report, monkeypatch):
 
 def test_publish_report_empty_targets_returns_empty(sample_report):
     """No override, none enabled → returns {} without error."""
-    from ppagent.config import PublishConfig
     from ppagent.publishers import publish_report
 
-    cfg = PublishConfig(enabled=True)  # all sub-publishers default enabled=False
+    app_cfg = AppConfig()  # all sub-publishers default enabled=False
+    app_cfg.publish.enabled = True
     result = publish_report(
-        cfg,
+        app_cfg,
         sample_report,
         md_content="md",
         html_content="html",
@@ -574,7 +578,8 @@ def test_publish_report_prompt_no_skips(sample_report, monkeypatch):
     stub_a = _make_stub("_stub_a")
     _PUBLISHER_REGISTRY["_stub_a"] = stub_a
 
-    cfg = PublishConfig(enabled=True)
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
     monkeypatch.setattr(
         PublishConfig,
         "publisher_configs",
@@ -583,7 +588,7 @@ def test_publish_report_prompt_no_skips(sample_report, monkeypatch):
     try:
         with patch("rich.console.Console.input", return_value="n"):
             result = publish_report(
-                cfg,
+                app_cfg,
                 sample_report,
                 md_content="md",
                 html_content="html",

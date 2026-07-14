@@ -103,7 +103,7 @@ def publish_report(
     if console is None:
         console = _Console()
 
-    cfg_map = dict(config.publisher_configs())
+    cfg_map = dict(config.publish.publisher_configs())
 
     # Resolve the target list.
     if targets_override is not None:
@@ -117,7 +117,7 @@ def publish_report(
             targets.append((name, cfg_map[name]))
     else:
         targets = [
-            (name, cfg) for name, cfg in config.publisher_configs() if cfg.enabled
+            (name, cfg) for name, cfg in config.publish.publisher_configs() if cfg.enabled
         ]
 
     if not targets:
