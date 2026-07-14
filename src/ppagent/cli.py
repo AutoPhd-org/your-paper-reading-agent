@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Optional
 
 import typer
@@ -279,6 +280,266 @@ def report(
                     f'Opening report for "{paper_report.paper.title}" in default browser...'
                 )
                 webbrowser.open(html_path.resolve().as_uri())
+
+    if has_errors:
+        raise typer.Exit(1)
+
+
+# ─── publish ─────────────────────────────────────────────────────────────────
+
+
+def _load_report_from_disk(report_dir: Path) -> tuple[PaperReport, str, str]:
+    """Load a report's metadata + rendered text from a report dir.
+
+    Returns (report, md_content, html_content). Missing report.md/report.html
+    default to empty strings (Notion/WeChat only need md; GitHub Pages needs
+    the dir). A missing/corrupt metadata.json raises FileNotFoundError/ValidationError.
+    """
+    from ppagent.models import PaperReport
+
+    meta_path = report_dir / "metadata.json"
+    report = PaperReport.model_validate_json(meta_path.read_text(encoding="utf-8"))
+    md_path = report_dir / "report.md"
+    html_path = report_dir / "report.html"
+    md_content = md_path.read_text(encoding="utf-8") if md_path.exists() else ""
+    html_content = html_path.read_text(encoding="utf-8") if html_path.exists() else ""
+    return report, md_content, html_content
+
+
+def _resolve_report_dirs(
+    report_arg: str | None,
+    *,
+    latest: bool,
+    all_reports: bool,
+    output_dir: Path,
+    console: Console,
+) -> list[Path]:
+    """Resolve which report dir(s) to publish, per the CLI flags.
+
+    Mutually-exclusive combinations and unknown names are rejected by the
+    caller (the command) before this runs.
+    """
+    from ppagent.models import PaperReport
+
+    storage = Storage(output_dir)
+
+    if all_reports:
+        dirs = [d for d in storage.list_reports() if (d / "metadata.json").exists()]
+        if not dirs:
+            console.print("[yellow]No reports found in output directory.[/yellow]")
+        return dirs
+
+    if latest:
+        candidates = [d for d in storage.list_reports() if (d / "metadata.json").exists()]
+        if not candidates:
+            console.print("[yellow]No reports found in output directory.[/yellow]")
+            return []
+        # Newest metadata.json mtime; ties broken by lexicographically-highest name.
+        return [max(candidates, key=lambda d: ((d / "metadata.json").stat().st_mtime, d.name))]
+
+    if report_arg is not None:
+        # Path form: an existing directory.
+        as_path = Path(report_arg)
+        if as_path.is_dir() and (as_path / "metadata.json").exists():
+            return [as_path]
+        # arXiv-ID form: scan output/*/metadata.json for a matching paper.id.
+        arxiv_id = _normalize_paper_id(report_arg)
+        matches: list[Path] = []
+        for d in storage.list_reports():
+            meta = d / "metadata.json"
+            if not meta.exists():
+                continue
+            try:
+                pr = PaperReport.model_validate_json(meta.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if pr.paper.id == arxiv_id:
+                matches.append(d)
+        if len(matches) == 1:
+            return matches
+        if not matches:
+            raise typer.BadParameter(
+                f"No report found for arXiv id '{arxiv_id}'. "
+                f"Run `ppagent report {arxiv_id}` first."
+            )
+        raise typer.BadParameter(
+            f"Multiple reports match arXiv id '{arxiv_id}':\n  "
+            + "\n  ".join(str(m) for m in matches)
+        )
+
+    # No arg, no flags → interactive picker.
+    return _pick_report_interactively(storage, console)
+
+
+def _pick_report_interactively(storage: Storage, console: Console) -> list[Path]:
+    """Numbered menu of existing reports; returns the chosen one (or [])."""
+    from ppagent.models import PaperReport
+
+    dirs = [d for d in storage.list_reports() if (d / "metadata.json").exists()]
+    if not dirs:
+        console.print(
+            "[yellow]No reports found. Run [bold]ppagent report <paper-id>[/bold] first.[/yellow]"
+        )
+        return []
+
+    table = Table(title="Available reports")
+    table.add_column("#", style="cyan", justify="right")
+    table.add_column("Title")
+    table.add_column("arXiv ID")
+    table.add_column("Published")
+    for idx, d in enumerate(dirs, 1):
+        try:
+            pr = PaperReport.model_validate_json(
+                (d / "metadata.json").read_text(encoding="utf-8")
+            )
+            title = pr.paper.title
+            arxiv_id = pr.paper.id
+            published = pr.paper.published_at.strftime("%Y-%m-%d") if pr.paper.published_at else "?"
+        except Exception:
+            title, arxiv_id, published = d.name, "?", "?"
+        table.add_row(str(idx), title, arxiv_id, published)
+    console.print(table)
+
+    try:
+        choice = typer.prompt("Publish which report? (number)", default="1")
+        idx = int(choice) - 1
+    except (ValueError, EOFError, KeyboardInterrupt):
+        console.print("[yellow]Skipped.[/yellow]")
+        return []
+    if 0 <= idx < len(dirs):
+        return [dirs[idx]]
+    console.print("[red]Invalid selection.[/red]")
+    return []
+
+
+@app.command()
+def publish(
+    report: Optional[str] = typer.Argument(
+        None, help="Report to publish: a report-dir path or an arXiv ID."
+    ),
+    to: list[str] = typer.Option(
+        [], "--to", help="Publisher name (repeatable). Default: all enabled."
+    ),
+    latest: bool = typer.Option(
+        False, "--latest", help="Publish the most recent report in output/."
+    ),
+    all_reports: bool = typer.Option(
+        False, "--all", help="Publish every report in output/."
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Show what would be published, do nothing."
+    ),
+    yes: bool = typer.Option(
+        False, "--yes", "-y", help="Skip the confirmation prompt."
+    ),
+) -> None:
+    """Publish an already-generated report to one or more publishers.
+
+    Resolves a report from disk (by path, arXiv ID, --latest, --all, or an
+    interactive picker) and sends it to the configured publishers. By default
+    runs every publisher whose `publish.<name>.enabled` is true; use `--to` to
+    target a specific one regardless of its enabled flag.
+
+    Examples:
+      ppagent publish 2506.12345 --to github_pages
+      ppagent publish ./output/25-06-My-Paper --yes
+      ppagent publish --latest --to notion
+      ppagent publish --all --dry-run
+    """
+    from ppagent.publishers import list_publishers, publish_report
+
+    cfg = _load()
+
+    # Mutual exclusivity.
+    flags = sum([latest, all_reports])
+    if flags > 1 or (flags and report is not None):
+        console.print(
+            "[red]Error:[/red] Pass a report path/ID, or --latest, or --all — not multiple."
+        )
+        raise typer.Exit(1)
+
+    # Validate --to names up front (before any disk work).
+    available = list_publishers()
+    for name in to:
+        if name not in available:
+            console.print(
+                f"[red]Unknown publisher '{name}'.[/red] "
+                f"Available: {', '.join(available)}"
+            )
+            raise typer.Exit(1)
+
+    output_dir = cfg.output_dir
+    resolved = _resolve_report_dirs(
+        report,
+        latest=latest,
+        all_reports=all_reports,
+        output_dir=output_dir,
+        console=console,
+    )
+    if not resolved:
+        return  # nothing to do (message already printed)
+
+    # Master flag (dry-run bypasses — it does nothing).
+    if not cfg.publish.enabled and not dry_run:
+        console.print(
+            "[red]Publishing is disabled in config.[/red] Enable it with "
+            "[bold]ppagent config[/bold] or set `publish.enabled = true`."
+        )
+        raise typer.Exit(1)
+
+    targets_override = list(to) if to else None
+
+    # Dry-run: print the matrix, call no publisher.
+    if dry_run:
+        for d in resolved:
+            try:
+                rep, _md, _html = _load_report_from_disk(d)
+            except Exception as exc:
+                console.print(f"[yellow]Skipping {d.name}: {exc}[/yellow]")
+                continue
+            label = f"\"{rep.paper.title}\" ({rep.paper.id})"
+            if targets_override:
+                dests = ", ".join(targets_override)
+            else:
+                dests = ", ".join(
+                    n for n, c in cfg.publish.publisher_configs() if c.enabled
+                ) or "(none enabled)"
+            console.print(f"[dim]would publish[/dim] {label} → {dests}")
+        return
+
+    has_errors = False
+    for d in resolved:
+        try:
+            rep, md_content, html_content = _load_report_from_disk(d)
+        except FileNotFoundError:
+            console.print(f"[yellow]Skipping {d}: missing metadata.json[/yellow]")
+            has_errors = True
+            continue
+        except Exception as exc:
+            console.print(f"[yellow]Skipping {d}: {exc}[/yellow]")
+            has_errors = True
+            continue
+
+        console.print(f"\n[bold]Publishing:[/bold] \"{rep.paper.title}\"")
+        results = publish_report(
+            cfg,
+            rep,
+            md_content=md_content,
+            html_content=html_content,
+            report_dir=d,
+            console=console,
+            targets_override=targets_override,
+            prompt=not yes,
+            dry_run=False,
+        )
+        if not results:
+            # Empty result: user declined the prompt, or no targets resolved.
+            # publish_report normally prints this itself, but we mirror it here
+            # so the CLI's own output is self-describing regardless of the
+            # helper's (possibly mocked) behavior.
+            console.print("[yellow]Publishing skipped.[/yellow]")
+        if any(not ok for ok in results.values()):
+            has_errors = True
 
     if has_errors:
         raise typer.Exit(1)
