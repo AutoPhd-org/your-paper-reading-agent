@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from unittest.mock import MagicMock, patch
 
 from ppagent.config import AppConfig, GithubPagesPublishConfig
 from ppagent.models import Paper, PaperReport, ReportSection
@@ -601,3 +602,60 @@ def test_publish_report_prompt_no_skips(sample_report, monkeypatch):
 
     assert result == {}
     assert len(stub_a.calls) == 0
+
+
+# ---------------------------------------------------------------------------
+# Pipeline regression: _publish_report delegates to publish_report().
+# ---------------------------------------------------------------------------
+
+
+def test_pipeline_publish_report_disabled_does_nothing(sample_report):
+    """When publish.enabled=False, _publish_report returns without calling
+    any publisher (early return preserved by the refactor)."""
+    from ppagent.config import AppConfig
+    from ppagent.pipeline import PaperPipeline
+
+    cfg = AppConfig()
+    cfg.publish.enabled = False
+    pipeline = PaperPipeline.__new__(PaperPipeline)  # bypass __init__
+    pipeline.config = cfg
+    pipeline.console = MagicMock()
+
+    with patch("ppagent.publishers.publish_report") as mock_pub:
+        pipeline._publish_report(
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            prompt_publish=False,
+        )
+    mock_pub.assert_not_called()
+
+
+def test_pipeline_publish_report_enabled_delegates(sample_report):
+    """When publish.enabled=True, _publish_report delegates to publish_report
+    passing through the report, contents, dir, console, and prompt flag."""
+    from ppagent.config import AppConfig
+    from ppagent.pipeline import PaperPipeline
+
+    cfg = AppConfig()
+    cfg.publish.enabled = True
+    pipeline = PaperPipeline.__new__(PaperPipeline)
+    pipeline.config = cfg
+    pipeline.console = MagicMock()
+
+    with patch("ppagent.publishers.publish_report") as mock_pub:
+        pipeline._publish_report(
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp/x"),
+            prompt_publish=False,
+        )
+    mock_pub.assert_called_once()
+    call_kwargs = mock_pub.call_args
+    assert call_kwargs.args[1] is sample_report  # report positional
+    assert call_kwargs.kwargs["md_content"] == "md"
+    assert call_kwargs.kwargs["html_content"] == "html"
+    assert call_kwargs.kwargs["report_dir"] == Path("/tmp/x")
+    assert call_kwargs.kwargs["prompt"] is False
