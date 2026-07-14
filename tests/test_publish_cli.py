@@ -96,11 +96,12 @@ def test_publish_by_arxiv_id(mock_config, tmp_path):
 
 def test_publish_latest(mock_config, tmp_path):
     """--latest publishes only the newest report by metadata.json mtime."""
-    import os, time
+    import os
+    import time
 
     runner = CliRunner()
     output_dir = Path(mock_config.report.output_dir)
-    old_dir = _make_report_dir(output_dir, "Old Paper", "2501.00001")
+    _make_report_dir(output_dir, "Old Paper", "2501.00001")
     new_dir = _make_report_dir(output_dir, "New Paper", "2506.00002")
     # Force new_dir's metadata.json to be strictly newer.
     later = time.time() + 100
@@ -122,8 +123,8 @@ def test_publish_all(mock_config, tmp_path):
     """--all publishes every report, skipping dirs missing metadata.json."""
     runner = CliRunner()
     output_dir = Path(mock_config.report.output_dir)
-    d1 = _make_report_dir(output_dir, "Paper A", "2501.00001")
-    d2 = _make_report_dir(output_dir, "Paper B", "2501.00002")
+    _make_report_dir(output_dir, "Paper A", "2501.00001")
+    _make_report_dir(output_dir, "Paper B", "2501.00002")
     # A dir without metadata.json — should be skipped, not crash.
     bad = output_dir / "25-01-Broken"
     bad.mkdir(parents=True)
