@@ -225,6 +225,20 @@ class PublishConfig(BaseModel):
         default_factory=GithubPagesPublishConfig
     )
 
+    def publisher_configs(self) -> list[tuple[str, BaseModel]]:
+        """Return [(name, config_submodel), ...] for all known publishers.
+
+        Single source of truth for the publisher-name → config mapping used by
+        both the automatic pipeline and the standalone ``ppagent publish``
+        command. Adding a new built-in publisher means adding one tuple here
+        (plus its config field above).
+        """
+        return [
+            ("notion", self.notion),
+            ("wechat", self.wechat),
+            ("github_pages", self.github_pages),
+        ]
+
 
 class AppConfig(BaseModel):
     """Top-level application configuration."""

@@ -12,12 +12,14 @@ import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from ppagent.config import AppConfig, GithubPagesPublishConfig
 from ppagent.models import Paper, PaperReport, ReportSection
 from ppagent.publishers import get_publisher, list_publishers
+from ppagent.publishers.base import PublisherBase
 from ppagent.publishers.github_pages import GithubPagesPublisher
 from ppagent.storage import Storage
 
@@ -45,6 +47,27 @@ def test_github_pages_default_config():
     assert ghp.repo_path == ""
     assert ghp.branch == "main"
     assert ghp.posts_subdir == "papers"
+
+
+def test_publisher_configs_returns_all_three():
+    """publisher_configs() is the single source of truth for the name→config
+    mapping — returns all three built-in publishers with their sub-models."""
+    from ppagent.config import (
+        AppConfig,
+        GithubPagesPublishConfig,
+        NotionPublishConfig,
+        WechatPublishConfig,
+    )
+
+    cfg = AppConfig().publish
+    pairs = cfg.publisher_configs()
+    names = [name for name, _ in pairs]
+    assert names == ["notion", "wechat", "github_pages"]
+
+    by_name = dict(pairs)
+    assert isinstance(by_name["notion"], NotionPublishConfig)
+    assert isinstance(by_name["wechat"], WechatPublishConfig)
+    assert isinstance(by_name["github_pages"], GithubPagesPublishConfig)
 
 
 def test_github_pages_env_override(monkeypatch):
@@ -278,3 +301,326 @@ def test_get_publisher_instantiates_from_config_dump():
     assert isinstance(p, GithubPagesPublisher)
     assert p.username == "octocat"
     assert p.repo == "blog"
+
+
+# ---------------------------------------------------------------------------
+# publish_report() orchestration helper.
+# ---------------------------------------------------------------------------
+
+
+class _StubPublisher(PublisherBase):
+    """No-op publisher for testing publish_report() without real backends.
+
+    Records each call so tests can assert which publishers ran and in what
+    order. ``should_raise`` simulates a publisher failure. Call state
+    (``calls``/``should_raise``) is kept on the class so that the fresh
+    instance ``get_publisher`` builds each time still shares one record —
+    tests assert on the registered class, not a one-off instance.
+    """
+
+    name = "_stub"
+    should_raise: bool = False
+    calls: list[PaperReport] = []
+
+    def __init__(self, **kwargs) -> None:  # noqa: D401 - ignore config kwargs
+        """Accept and ignore the publisher ctor kwargs ``model_dump`` yields."""
+
+    def publish(
+        self,
+        report: PaperReport,
+        *,
+        md_content: str,
+        html_content: str,
+        report_dir: Path | None = None,
+    ) -> bool:
+        type(self).calls.append(report)
+        if type(self).should_raise:
+            raise RuntimeError("stub failure")
+        return True
+
+
+def _make_stub(name: str, should_raise: bool = False) -> type[_StubPublisher]:
+    """Create a per-name subclass of _StubPublisher with isolated state."""
+    cls = type(name, (_StubPublisher,), {
+        "name": name,
+        "should_raise": should_raise,
+        "calls": [],
+    })
+    return cls
+
+
+def _stub_cfg(enabled: bool):
+    """A minimal config sub-model stand-in: carries ``enabled`` plus the
+    ``model_dump`` method publish_report() calls to seed a publisher's ctor.
+
+    _StubPublisher.__init__ ignores the dumped kwargs, so an empty dict is
+    fine — the point is just to exercise the resolve→instantiate→publish path.
+    """
+    return type(
+        "C",
+        (),
+        {"enabled": enabled, "model_dump": lambda self, exclude=None: {}},
+    )()
+
+
+def test_publish_report_respects_enabled_flags(sample_report, monkeypatch):
+    """With no override, only publishers whose enabled=True run."""
+    from ppagent.config import PublishConfig
+    from ppagent.publishers import _PUBLISHER_REGISTRY, publish_report
+    import copy
+
+    saved = copy.copy(_PUBLISHER_REGISTRY)
+    stub_a = _make_stub("_stub_a")
+    stub_b = _make_stub("_stub_b")
+    _PUBLISHER_REGISTRY["_stub_a"] = stub_a
+    _PUBLISHER_REGISTRY["_stub_b"] = stub_b
+
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
+    # Make publisher_configs() return our stubs with controlled enabled flags.
+    # (Patch at class level: PublishConfig is a pydantic model that rejects
+    # setting non-field attributes on instances.)
+    monkeypatch.setattr(
+        PublishConfig,
+        "publisher_configs",
+        lambda self: [
+            ("_stub_a", _stub_cfg(True)),
+            ("_stub_b", _stub_cfg(False)),
+        ],
+    )
+    try:
+        result = publish_report(
+            app_cfg,
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            prompt=False,
+        )
+    finally:
+        _PUBLISHER_REGISTRY.clear()
+        _PUBLISHER_REGISTRY.update(saved)
+
+    assert result == {"_stub_a": True}
+    assert len(stub_a.calls) == 1
+    assert len(stub_b.calls) == 0
+
+
+def test_publish_report_targets_override_ignores_enabled(sample_report, monkeypatch):
+    """targets_override publishes to named publishers regardless of enabled."""
+    from ppagent.config import PublishConfig
+    from ppagent.publishers import _PUBLISHER_REGISTRY, publish_report
+    import copy
+
+    saved = copy.copy(_PUBLISHER_REGISTRY)
+    stub_a = _make_stub("_stub_a")
+    _PUBLISHER_REGISTRY["_stub_a"] = stub_a
+
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
+    monkeypatch.setattr(
+        PublishConfig,
+        "publisher_configs",
+        lambda self: [("_stub_a", _stub_cfg(False))],
+    )
+    try:
+        result = publish_report(
+            app_cfg,
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            targets_override=["_stub_a"],
+            prompt=False,
+        )
+    finally:
+        _PUBLISHER_REGISTRY.clear()
+        _PUBLISHER_REGISTRY.update(saved)
+
+    assert result == {"_stub_a": True}
+    assert len(stub_a.calls) == 1  # ran despite enabled=False
+
+
+def test_publish_report_dry_run_calls_nothing(sample_report, monkeypatch):
+    """dry_run=True resolves targets but never calls publish()."""
+    from ppagent.config import PublishConfig
+    from ppagent.publishers import _PUBLISHER_REGISTRY, publish_report
+    import copy
+
+    saved = copy.copy(_PUBLISHER_REGISTRY)
+    stub_a = _make_stub("_stub_a")
+    _PUBLISHER_REGISTRY["_stub_a"] = stub_a
+
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
+    monkeypatch.setattr(
+        PublishConfig,
+        "publisher_configs",
+        lambda self: [("_stub_a", _stub_cfg(True))],
+    )
+    try:
+        result = publish_report(
+            app_cfg,
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            dry_run=True,
+        )
+    finally:
+        _PUBLISHER_REGISTRY.clear()
+        _PUBLISHER_REGISTRY.update(saved)
+
+    assert result == {"_stub_a": False}
+    assert len(stub_a.calls) == 0  # nothing published
+
+
+def test_publish_report_returns_per_target_map(sample_report, monkeypatch):
+    """One publisher succeeds, one raises → {a: True, b: False}."""
+    from ppagent.config import PublishConfig
+    from ppagent.publishers import _PUBLISHER_REGISTRY, publish_report
+    import copy
+
+    saved = copy.copy(_PUBLISHER_REGISTRY)
+    stub_ok = _make_stub("_stub_ok", should_raise=False)
+    stub_fail = _make_stub("_stub_fail", should_raise=True)
+    _PUBLISHER_REGISTRY["_stub_ok"] = stub_ok
+    _PUBLISHER_REGISTRY["_stub_fail"] = stub_fail
+
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
+    monkeypatch.setattr(
+        PublishConfig,
+        "publisher_configs",
+        lambda self: [
+            ("_stub_ok", _stub_cfg(True)),
+            ("_stub_fail", _stub_cfg(True)),
+        ],
+    )
+    try:
+        result = publish_report(
+            app_cfg,
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            prompt=False,
+        )
+    finally:
+        _PUBLISHER_REGISTRY.clear()
+        _PUBLISHER_REGISTRY.update(saved)
+
+    assert result == {"_stub_ok": True, "_stub_fail": False}
+    assert len(stub_ok.calls) == 1  # succeeded
+    # stub_fail raised — publish_report caught it and recorded False; the stub
+    # itself appended the call before raising, so the count is informational.
+
+
+def test_publish_report_empty_targets_returns_empty(sample_report):
+    """No override, none enabled → returns {} without error."""
+    from ppagent.publishers import publish_report
+
+    app_cfg = AppConfig()  # all sub-publishers default enabled=False
+    app_cfg.publish.enabled = True
+    result = publish_report(
+        app_cfg,
+        sample_report,
+        md_content="md",
+        html_content="html",
+        report_dir=Path("/tmp"),
+        prompt=False,
+    )
+    assert result == {}
+
+
+def test_publish_report_prompt_no_skips(sample_report, monkeypatch):
+    """A 'no' answer to the prompt publishes nothing and returns {}."""
+    from ppagent.config import PublishConfig
+    from ppagent.publishers import _PUBLISHER_REGISTRY, publish_report
+    import copy
+    from unittest.mock import patch
+
+    saved = copy.copy(_PUBLISHER_REGISTRY)
+    stub_a = _make_stub("_stub_a")
+    _PUBLISHER_REGISTRY["_stub_a"] = stub_a
+
+    app_cfg = AppConfig()
+    app_cfg.publish.enabled = True
+    monkeypatch.setattr(
+        PublishConfig,
+        "publisher_configs",
+        lambda self: [("_stub_a", _stub_cfg(True))],
+    )
+    try:
+        with patch("rich.console.Console.input", return_value="n"):
+            result = publish_report(
+                app_cfg,
+                sample_report,
+                md_content="md",
+                html_content="html",
+                report_dir=Path("/tmp"),
+                prompt=True,
+            )
+    finally:
+        _PUBLISHER_REGISTRY.clear()
+        _PUBLISHER_REGISTRY.update(saved)
+
+    assert result == {}
+    assert len(stub_a.calls) == 0
+
+
+# ---------------------------------------------------------------------------
+# Pipeline regression: _publish_report delegates to publish_report().
+# ---------------------------------------------------------------------------
+
+
+def test_pipeline_publish_report_disabled_does_nothing(sample_report):
+    """When publish.enabled=False, _publish_report returns without calling
+    any publisher (early return preserved by the refactor)."""
+    from ppagent.config import AppConfig
+    from ppagent.pipeline import PaperPipeline
+
+    cfg = AppConfig()
+    cfg.publish.enabled = False
+    pipeline = PaperPipeline.__new__(PaperPipeline)  # bypass __init__
+    pipeline.config = cfg
+    pipeline.console = MagicMock()
+
+    with patch("ppagent.publishers.publish_report") as mock_pub:
+        pipeline._publish_report(
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp"),
+            prompt_publish=False,
+        )
+    mock_pub.assert_not_called()
+
+
+def test_pipeline_publish_report_enabled_delegates(sample_report):
+    """When publish.enabled=True, _publish_report delegates to publish_report
+    passing through the report, contents, dir, console, and prompt flag."""
+    from ppagent.config import AppConfig
+    from ppagent.pipeline import PaperPipeline
+
+    cfg = AppConfig()
+    cfg.publish.enabled = True
+    pipeline = PaperPipeline.__new__(PaperPipeline)
+    pipeline.config = cfg
+    pipeline.console = MagicMock()
+
+    with patch("ppagent.publishers.publish_report") as mock_pub:
+        pipeline._publish_report(
+            sample_report,
+            md_content="md",
+            html_content="html",
+            report_dir=Path("/tmp/x"),
+            prompt_publish=False,
+        )
+    mock_pub.assert_called_once()
+    call_kwargs = mock_pub.call_args
+    assert call_kwargs.args[1] is sample_report  # report positional
+    assert call_kwargs.kwargs["md_content"] == "md"
+    assert call_kwargs.kwargs["html_content"] == "html"
+    assert call_kwargs.kwargs["report_dir"] == Path("/tmp/x")
+    assert call_kwargs.kwargs["prompt"] is False

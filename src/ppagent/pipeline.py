@@ -514,10 +514,11 @@ class PaperPipeline:
     ) -> None:
         """Run every enabled publisher against the freshly generated report.
 
-        Each publisher is configured in ``config.publish.<name>``; this method
-        instantiates the enabled ones from their config sub-models and invokes
-        them. A publisher failure is logged but never aborts the pipeline or
-        sibling publishers.
+        Delegates to :func:`ppagent.publishers.publish_report`, which owns the
+        confirm → iterate → publish → print loop. The ``publish.enabled``
+        master switch is checked here (not in the helper) so the helper stays
+        reusable by the standalone ``ppagent publish`` CLI command, which
+        applies its own master-flag rules (including the dry-run bypass).
 
         Args:
             prompt_publish: When True, ask for a y/N confirmation before
@@ -527,53 +528,17 @@ class PaperPipeline:
         if not self.config.publish.enabled:
             return
 
-        from ppagent.publishers import get_publisher
+        from ppagent.publishers import publish_report
 
-        # name → the config sub-model whose fields seed the publisher's ctor.
-        targets = [
-            ("notion", self.config.publish.notion),
-            ("wechat", self.config.publish.wechat),
-            ("github_pages", self.config.publish.github_pages),
-        ]
-        enabled = [(name, cfg) for name, cfg in targets if cfg.enabled]
-        if not enabled:
-            logger.debug("Publishing enabled but no individual publisher enabled.")
-            return
-
-        # Interactive runs confirm before pushing the report anywhere; a no
-        # (or EOF/Ctrl-C) skips publishing entirely. Scheduled runs bypass this.
-        if prompt_publish:
-            dest_labels = ", ".join(
-                name.replace("_", " ").title() for name, _ in enabled
-            )
-            if not self._confirm_publish(dest_labels):
-                self.console.print("[yellow]Publishing skipped.[/yellow]")
-                return
-
-        self.console.print("\n[bold cyan]📣 Publishing report...[/bold cyan]")
-        for name, cfg in enabled:
-            label = name.replace("_", " ").title()
-            try:
-                # ``enabled`` is a config-only flag, not a publisher ctor param;
-                # drop it before forwarding the rest of the config fields.
-                publisher = get_publisher(name, **cfg.model_dump(exclude={"enabled"}))
-                ok = publisher.publish(
-                    report,
-                    md_content=md_content,
-                    html_content=html_content,
-                    report_dir=report_dir,
-                )
-            except Exception as exc:  # never let a publisher abort the run
-                logger.exception("%s publisher raised", name)
-                ok = False
-                err = str(exc)
-            else:
-                err = ""
-            if ok:
-                self.console.print(f"  [green]✓[/green] {label}")
-            else:
-                msg = f" ({err})" if err else ""
-                self.console.print(f"  [red]✗[/red] {label}{msg}")
+        publish_report(
+            self.config,
+            report,
+            md_content=md_content,
+            html_content=html_content,
+            report_dir=report_dir,
+            console=self.console,
+            prompt=prompt_publish,
+        )
 
     def run(
         self,
