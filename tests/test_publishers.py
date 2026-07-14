@@ -47,6 +47,27 @@ def test_github_pages_default_config():
     assert ghp.posts_subdir == "papers"
 
 
+def test_publisher_configs_returns_all_three():
+    """publisher_configs() is the single source of truth for the name→config
+    mapping — returns all three built-in publishers with their sub-models."""
+    from ppagent.config import (
+        AppConfig,
+        GithubPagesPublishConfig,
+        NotionPublishConfig,
+        WechatPublishConfig,
+    )
+
+    cfg = AppConfig().publish
+    pairs = cfg.publisher_configs()
+    names = [name for name, _ in pairs]
+    assert names == ["notion", "wechat", "github_pages"]
+
+    by_name = dict(pairs)
+    assert isinstance(by_name["notion"], NotionPublishConfig)
+    assert isinstance(by_name["wechat"], WechatPublishConfig)
+    assert isinstance(by_name["github_pages"], GithubPagesPublishConfig)
+
+
 def test_github_pages_env_override(monkeypatch):
     """PPA_GH_PAGES_* env vars populate the github_pages config block."""
     monkeypatch.setenv("PPA_GH_PAGES_USERNAME", "octocat")
