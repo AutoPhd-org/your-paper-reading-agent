@@ -74,6 +74,7 @@ the finished report in your browser.
 |---------|--------------|
 | `ppagent report arxiv:xxxx.xxxxx` | Generate a full report for one or more papers |
 | `ppagent run` | Search today's trending papers by your profile, then report each match |
+| `ppagent publish` | Publish an already-generated report to the web (GitHub Pages / Notion / WeChat) |
 | `ppagent search` | Just discover & rank papers (no report) |
 | `ppagent config` | Interactive settings menu (LLM, profile, output, scheduler) |
 | `ppagent config show` | Print the active configuration |
