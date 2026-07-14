@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from typer.testing import CliRunner
@@ -181,7 +180,12 @@ def test_publish_master_flag_disabled(mock_config, tmp_path):
 
 
 def test_publish_confirm_no(mock_config, tmp_path):
-    """A 'no' to the prompt publishes nothing and exits 0."""
+    """A 'no' to the prompt publishes nothing and exits 0.
+
+    Uses the REAL publish_report (not mocked) so the helper itself prints the
+    "Publishing skipped." message on decline — this locks in that the CLI does
+    not duplicate it.
+    """
     runner = CliRunner()
     output_dir = Path(mock_config.report.output_dir)
     report_dir = _make_report_dir(output_dir, "Confirm Paper", "2506.00005")
@@ -189,18 +193,36 @@ def test_publish_confirm_no(mock_config, tmp_path):
 
     with (
         patch("ppagent.cli._load", return_value=mock_config),
-        patch("ppagent.publishers.publish_report") as mock_pub,
+        patch("rich.console.Console.input", return_value="n"),
     ):
-        mock_pub.return_value = {}
         result = runner.invoke(
             app, ["publish", str(report_dir), "--to", "github_pages"], input="n\n"
         )
 
     assert result.exit_code == 0, result.stdout
-    # publish_report is still called (it owns the prompt); it returns {} on "no".
-    mock_pub.assert_called_once()
-    assert mock_pub.call_args.kwargs["prompt"] is True
+    # The real helper owns the decline message and prints it exactly once.
     assert "Publishing skipped" in result.stdout
+    assert result.stdout.count("Publishing skipped") == 1
+
+
+def test_publish_no_publishers_enabled(mock_config, tmp_path):
+    """publish.enabled=True but no publisher sub-config enabled and no --to
+    → distinct 'No publishers enabled' message, exit 0 (not an error)."""
+    runner = CliRunner()
+    output_dir = Path(mock_config.report.output_dir)
+    report_dir = _make_report_dir(output_dir, "No Pub Paper", "2506.00008")
+    mock_config.publish.enabled = True
+    # Default AppConfig has all sub-publishers enabled=False; leave them so.
+
+    with (
+        patch("ppagent.cli._load", return_value=mock_config),
+        patch("ppagent.publishers.publish_report") as mock_pub,
+    ):
+        result = runner.invoke(app, ["publish", str(report_dir)])
+
+    assert result.exit_code == 0, result.stdout
+    mock_pub.assert_not_called()
+    assert "No publishers enabled" in result.stdout
 
 
 def test_publish_unknown_to(mock_config, tmp_path):

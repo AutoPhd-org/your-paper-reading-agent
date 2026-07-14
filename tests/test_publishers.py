@@ -12,9 +12,9 @@ import os
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
-from unittest.mock import MagicMock, patch
 
 from ppagent.config import AppConfig, GithubPagesPublishConfig
 from ppagent.models import Paper, PaperReport, ReportSection
@@ -347,41 +347,6 @@ def _make_stub(name: str, should_raise: bool = False) -> type[_StubPublisher]:
         "calls": [],
     })
     return cls
-
-
-@pytest.fixture
-def stub_registry(monkeypatch):
-    """Register two stub publishers under test-only names for one test.
-
-    Returns a dict {name: stub_subclass} so the test can assert on
-    ``cls.calls``. Restores the real registry on teardown.
-    """
-    from ppagent.publishers import _PUBLISHER_REGISTRY
-    import copy
-
-    saved = copy.copy(_PUBLISHER_REGISTRY)
-    stubs = {
-        "_stub_a": _make_stub("_stub_a"),
-        "_stub_b": _make_stub("_stub_b", should_raise=True),
-    }
-    for name, cls in stubs.items():
-        monkeypatch.setitem(_PUBLISHER_REGISTRY, name, cls)
-    yield stubs
-    _PUBLISHER_REGISTRY.clear()
-    _PUBLISHER_REGISTRY.update(saved)
-
-
-def _stub_publish_config(enabled_a=True, enabled_b=False):
-    """Build a PublishConfig whose publisher_configs() yields the two stubs.
-
-    publisher_configs() returns the real notion/wechat/github_pages sub-models;
-    publish_report() looks up targets_override names in that list. For the
-    override tests we pass names directly, so the sub-models' enabled flags
-    don't matter. For the enabled-flag test we monkeypatch publisher_configs().
-    """
-    from ppagent.config import PublishConfig
-
-    return PublishConfig(enabled=True)
 
 
 def _stub_cfg(enabled: bool):

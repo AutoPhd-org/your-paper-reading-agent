@@ -489,6 +489,21 @@ def publish(
 
     targets_override = list(to) if to else None
 
+    # If relying on config-enabled publishers (no --to) and not just previewing,
+    # check up front that at least one is enabled. An empty target set here is a
+    # config issue, not an error — guide the user rather than silently no-op'ing.
+    # (Dry-run still proceeds to print the matrix, showing "(none enabled)".)
+    if targets_override is None and not dry_run:
+        enabled_names = [
+            n for n, c in cfg.publish.publisher_configs() if c.enabled
+        ]
+        if not enabled_names:
+            console.print(
+                "[yellow]No publishers enabled.[/yellow] Configure one with "
+                "[bold]ppagent config[/bold], or use [bold]--to <name>[/bold]."
+            )
+            return
+
     # Dry-run: print the matrix, call no publisher.
     if dry_run:
         for d in resolved:
@@ -532,12 +547,6 @@ def publish(
             prompt=not yes,
             dry_run=False,
         )
-        if not results:
-            # Empty result: user declined the prompt, or no targets resolved.
-            # publish_report normally prints this itself, but we mirror it here
-            # so the CLI's own output is self-describing regardless of the
-            # helper's (possibly mocked) behavior.
-            console.print("[yellow]Publishing skipped.[/yellow]")
         if any(not ok for ok in results.values()):
             has_errors = True
 
