@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, NoReturn, Optional
 
 VERSION = "2.0.0"
-USER_AGENT = f"ppagent/{VERSION} (+https://github.com/sergiudm/daily-paper-reading)"
+USER_AGENT = f"ppagent/{VERSION} (+https://github.com/AutoPhd-org/your-paper-reading-agent)"
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 SKILL_DIR = SCRIPTS_DIR.parent

@@ -6,7 +6,7 @@
     "name": "sergiudm",
     "url": "https://github.com/sergiudm"
   },
-  "homepage": "https://github.com/sergiudm/daily-paper-reading",
+  "homepage": "https://github.com/AutoPhd-org/your-paper-reading-agent",
   "license": "MIT",
   "keywords": [
     "arxiv",
@@ -23,7 +23,7 @@
     "longDescription": "Read arXiv papers inside your coding agent: 12-question deep reads or structured reports with figures, math and verified links, daily paper ranking against your research profile, and GitHub Pages publishing.",
     "developerName": "sergiudm",
     "category": "Research",
-    "websiteURL": "https://github.com/sergiudm/daily-paper-reading",
+    "websiteURL": "https://github.com/AutoPhd-org/your-paper-reading-agent",
     "defaultPrompt": [
       "Deep-read arXiv 2606.01075",
       "Which of today's Hugging Face papers match my research profile?",

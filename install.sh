@@ -9,7 +9,7 @@
 # (default ~/.local/share/ppagent), because Antigravity installs from a folder.
 set -euo pipefail
 
-REPO_SLUG="${PPAGENT_REPO:-sergiudm/daily-paper-reading}"
+REPO_SLUG="${PPAGENT_REPO:-AutoPhd-org/your-paper-reading-agent}"
 MARKETPLACE="daily-paper-reading"
 PLUGIN="ppagent"
 LOCAL=0

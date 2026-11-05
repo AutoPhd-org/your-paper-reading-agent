@@ -49,19 +49,19 @@ network access to arxiv.org and huggingface.co.
 ### Claude Code
 
 ```bash
-claude plugin marketplace add sergiudm/daily-paper-reading
+claude plugin marketplace add AutoPhd-org/your-paper-reading-agent
 ```
 
 ```bash
 claude plugin install ppagent@daily-paper-reading
 ```
 
-Inside a session the same works as `/plugin marketplace add sergiudm/daily-paper-reading`
+Inside a session the same works as `/plugin marketplace add AutoPhd-org/your-paper-reading-agent`
 followed by `/plugin install ppagent@daily-paper-reading`, or in one step on Claude Code
 2.1.275+:
 
 ```
-/plugin install ppagent --marketplace sergiudm/daily-paper-reading
+/plugin install ppagent --marketplace AutoPhd-org/your-paper-reading-agent
 ```
 
 ### Codex
@@ -69,7 +69,7 @@ followed by `/plugin install ppagent@daily-paper-reading`, or in one step on Cla
 Plugins work in the Codex CLI and the ChatGPT desktop app (not in the IDE extension).
 
 ```bash
-codex plugin marketplace add sergiudm/daily-paper-reading
+codex plugin marketplace add AutoPhd-org/your-paper-reading-agent
 ```
 
 ```bash
@@ -88,11 +88,11 @@ network_access = true
 ### Antigravity
 
 ```bash
-git clone https://github.com/sergiudm/daily-paper-reading.git
+git clone https://github.com/AutoPhd-org/your-paper-reading-agent.git
 ```
 
 ```bash
-agy plugin install ./daily-paper-reading/plugins/ppagent
+agy plugin install ./your-paper-reading-agent/plugins/ppagent
 ```
 
 For the Antigravity app or IDE without the CLI, copy `plugins/ppagent` to
@@ -104,7 +104,7 @@ When the agent first runs a script, grant network access to arxiv.org and huggin
 `install.sh` installs the plugin into every agent CLI it finds (`claude`, `codex`, `agy`):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sergiudm/daily-paper-reading/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/AutoPhd-org/your-paper-reading-agent/main/install.sh | bash
 ```
 
 Piped like this it clones the repository to `~/.local/share/ppagent` first (Antigravity

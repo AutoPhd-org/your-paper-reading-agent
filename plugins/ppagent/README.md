@@ -16,4 +16,4 @@ Requirements: `python3` 3.9+ (standard library only) and network access to arxiv
 huggingface.co for the helper scripts.
 
 Documentation, installation for each agent, and settings:
-https://github.com/sergiudm/daily-paper-reading
+https://github.com/AutoPhd-org/your-paper-reading-agent
