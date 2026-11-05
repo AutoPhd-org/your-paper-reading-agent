@@ -1,38 +1,31 @@
 [project]
 name = "ppagent"
-version = "0.2.0"
-description = "Personalized arXiv paper discovery and report generation agents."
+version = "2.0.0"
+description = "Paper-reading plugin for Claude Code, Codex and Antigravity: skills plus stdlib-only helper scripts."
 readme = "README.md"
-requires-python = ">=3.12"
-dependencies = [
-    "typer>=0.12",
-    "rich>=13.0",
-    "pydantic>=2.0",
-    "openai>=1.30",
-    "instructor>=1.3",
-    "httpx>=0.27",
-    "PyMuPDF>=1.24",
-    "Jinja2>=3.1",
-    "markdown>=3.6",
-    "apscheduler>=3.10",
-    "tomli-w>=1.0",
-    "huggingface_hub[cli]>=0.23",
-    "anthropic>=0.42",
-    "google-genai>=1.0",
-]
-
-[project.scripts]
-ppagent = "ppagent.cli:main"
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/ppagent"]
+license = "MIT"
+requires-python = ">=3.9"
+dependencies = []
 
 [dependency-groups]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",
 ]
+
+[tool.uv]
+# Nothing to build or install: the plugin ships as skill folders. This project
+# only manages the test and lint tooling.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py39"
+src = ["plugins/ppagent/skills/paper-report/scripts", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "UP006", "UP007", "UP035", "UP045", "B904"]

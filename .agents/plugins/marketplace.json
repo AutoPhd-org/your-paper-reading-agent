@@ -1,0 +1,20 @@
+{
+  "name": "daily-paper-reading",
+  "interface": {
+    "displayName": "Daily Paper Reading"
+  },
+  "plugins": [
+    {
+      "name": "ppagent",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ppagent"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Research"
+    }
+  ]
+}

@@ -1,25 +1,19 @@
-# Python-generated files
+# Python
 __pycache__/
 *.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
 .venv
+.pytest_cache/
+.ruff_cache/
 
-# ppagent outputs
+# Reports written by the skills (default output folders)
+paper-reports/
 output/
 .cache/
 
-# Secrets
+# ppagent 0.x leftovers
 config/settings.toml
-
-# misc
-.qoder
 scratch/
 
-# Docs
+# Local tooling
+.qoder
 docs/
-

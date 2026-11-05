@@ -1,0 +1,4 @@
+# Keep the rendered example reports, not the paper itself.
+*/paper.md
+*/paper.pdf
+*/figures/*.preview.png

@@ -1,0 +1,65 @@
+{
+  "id": "2606.01075",
+  "title": "On the Generalization Gap in Self-Evolving Language Model Reasoning",
+  "authors": [
+    "Zhenting Qi",
+    "Susanna Maria Baby",
+    "Stefanie Anna Baby",
+    "Kan Yuan",
+    "Andrew Tomkins",
+    "Tu Vu",
+    "Da-Cheng Juan",
+    "Cyrus Rashtchian"
+  ],
+  "published": "2026-05-31",
+  "primary_category": "cs.CL",
+  "paper_type": "empirical",
+  "mode": "deep",
+  "tldr": "The paper measures how much of the benefit of ground-truth labels a language model can recover when it labels its own training data, comparing four offline self-evolution recipes (self-verification, critique and revision, repeated rounds, an easy-to-hard curriculum) against the same DPO pipeline trained on oracle labels. On Knights-and-Knaves logic puzzles the best self-labeled recipe lifts Gemma 3 4B from 31.0% to 44.8% accuracy while oracle labels reach 53.3%, and only critique and revision with the 12B model nearly closes the gap. Gains on math benchmarks after training on OpenThoughts3 prompts are 1 to 3 points.",
+  "keywords": [
+    "self-evolution",
+    "self-verification",
+    "preference optimization",
+    "DPO",
+    "Knights and Knaves",
+    "easy-to-hard generalization",
+    "LLM reasoning"
+  ],
+  "affiliations": [
+    "Google Research",
+    "Google",
+    "Harvard University",
+    "Virginia Tech"
+  ],
+  "language": "English",
+  "generator": "Claude Code (claude-opus-5-5)",
+  "links": {
+    "arxiv": "https://arxiv.org/abs/2606.01075",
+    "pdf": "https://arxiv.org/pdf/2606.01075",
+    "html": "https://arxiv.org/html/2606.01075",
+    "hf": "https://huggingface.co/papers/2606.01075"
+  },
+  "figures": [
+    "figures/figure_1.svg",
+    "figures/figure_2.svg",
+    "figures/figure_3.svg",
+    "figures/figure_4.png"
+  ],
+  "sections": [
+    "1. The Problem and Why It Matters",
+    "2. Prior Attempts and Why They Fall Short",
+    "3. How the Authors Could Have Arrived at the Idea",
+    "4. The Core Intuition",
+    "5. The Method on a Real Example",
+    "6. The Math from Zero",
+    "7. How the Experiments Test the Claims",
+    "8. Take-aways",
+    "9. The Most Fragile Assumption",
+    "10. A One-Week Minimal Reproduction",
+    "11. Designing a Counterexample",
+    "12. A Follow-up Idea",
+    "Related Papers"
+  ],
+  "generated_at": "2026-11-05T03:42:22",
+  "ppagent_version": "2.0.0"
+}

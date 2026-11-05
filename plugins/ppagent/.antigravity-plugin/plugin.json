@@ -1,0 +1,27 @@
+{
+  "name": "ppagent",
+  "displayName": "ppagent: Paper Reader",
+  "description": "Read arXiv papers inside your coding agent: 12-question deep reads or structured reports with figures, math and verified links, daily paper ranking against your research profile, and GitHub Pages publishing.",
+  "version": "2.0.0",
+  "author": {
+    "name": "sergiudm",
+    "url": "https://github.com/sergiudm"
+  },
+  "homepage": "https://github.com/sergiudm/daily-paper-reading",
+  "repository": "https://github.com/sergiudm/daily-paper-reading",
+  "license": "MIT",
+  "keywords": [
+    "arxiv",
+    "papers",
+    "research",
+    "paper-reading",
+    "deep-read",
+    "report"
+  ],
+  "suggestedPrompts": [
+    "Deep-read arXiv 2606.01075",
+    "Which of today's Hugging Face papers match my research profile?",
+    "Publish my latest paper report to GitHub Pages"
+  ],
+  "logo": "assets/logo.svg"
+}
